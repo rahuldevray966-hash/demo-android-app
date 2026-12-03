@@ -1,3 +1,4 @@
+
 """
 Collect pCloudy App Performance Observability API responses.
 
@@ -6,6 +7,7 @@ step. No second authentication request is made here.
 """
 import json
 import os
+import time
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
@@ -20,6 +22,7 @@ OBSERVABILITY_ENDPOINTS = {
     "jank-frame-analysis": "/api/observability/uiinsights/jank/frame-analysis",
     "network-apdex": "/api/observability/network/apdex",
 }
+
 DEFAULT_OBS_URL = "https://observability-backend.pcloudy.com"
 DEFAULT_ORIGIN = "https://observability-device.pcloudy.com"
 
@@ -37,7 +40,7 @@ def _post(url, token, origin, session_id):
     body = json.dumps({"sessionId": session_id}).encode("utf-8")
 
     # Never print the authentication token. Log only request metadata.
-    print("\\n[OBSERVABILITY][REQUEST]")
+    print("\n[OBSERVABILITY][REQUEST]")
     print(f"URL: {url}")
     print("Method: POST")
     print(f"Origin: {origin}")
@@ -55,15 +58,18 @@ def _post(url, token, origin, session_id):
             "Accept": "application/json",
         },
     )
+
     try:
         with urllib.request.urlopen(request, timeout=90) as response:
             status = response.status
             raw = response.read().decode("utf-8", errors="replace")
+
     except urllib.error.HTTPError as exc:
         status = exc.code
         raw = exc.read().decode("utf-8", errors="replace")
         print(f"[OBSERVABILITY][HTTP ERROR] Status: {status}")
         print(f"[OBSERVABILITY][HTTP ERROR] Response: {raw}")
+
     except Exception as exc:
         return {
             "success": False,
@@ -78,6 +84,7 @@ def _post(url, token, origin, session_id):
         parsed = {"raw_response": raw}
 
     ok = 200 <= status < 300
+
     print(f"[OBSERVABILITY][RESPONSE] HTTP Status: {status}")
     print(f"[OBSERVABILITY][RESPONSE] Body: {raw}")
     print(f"[OBSERVABILITY][RESPONSE] HTTP success: {ok}")
@@ -94,6 +101,7 @@ def collect_observability(session_id, output_dir, token=None, origin=None):
     token = token or os.getenv("PCLOUDY_TOKEN", "")
     origin = origin or os.getenv("PCLOUDY_ORIGIN", DEFAULT_ORIGIN)
     base_url = os.getenv("PCLOUDY_OBS_URL", DEFAULT_OBS_URL).rstrip("/")
+
     out = Path(output_dir)
     out.mkdir(parents=True, exist_ok=True)
 
@@ -104,13 +112,13 @@ def collect_observability(session_id, output_dir, token=None, origin=None):
         "results": {},
     }
 
-    print("\\n========== OBSERVABILITY CONFIGURATION ==========")
+    print("\n========== OBSERVABILITY CONFIGURATION ==========")
     print(f"Base URL: {base_url}")
     print(f"Origin: {origin}")
     print(f"Session ID received: {session_id}")
     print(f"Token configured: {bool(token)}")
     print(f"Endpoint count: {len(OBSERVABILITY_ENDPOINTS)}")
-    print("================================================\\n")
+    print("================================================\n")
 
     if not session_id:
         summary.update({
@@ -132,14 +140,32 @@ def collect_observability(session_id, output_dir, token=None, origin=None):
         _write_json(out / "observability-summary.json", summary)
         return {"status": "FAILED", "success_count": 0, "failure_count": 7}
 
+    # Wait 60 seconds to allow pCloudy to process performance data.
+    print(
+        "\n[OBSERVABILITY] Waiting 60 seconds for pCloudy "
+        "performance data processing before API calls..."
+    )
+    time.sleep(60)
+    print("[OBSERVABILITY] Wait completed. Starting API collection.\n")
+
     successes = 0
     failures = 0
+
     for name, endpoint in OBSERVABILITY_ENDPOINTS.items():
         result = _post(
-            f"{base_url}{endpoint}", token, origin, session_id
+            f"{base_url}{endpoint}",
+            token,
+            origin,
+            session_id,
         )
-        summary["results"][name] = {"endpoint": endpoint, **result}
+
+        summary["results"][name] = {
+            "endpoint": endpoint,
+            **result,
+        }
+
         _write_json(out / f"{name}.json", result)
+
         if result["success"]:
             successes += 1
             print(
@@ -154,13 +180,20 @@ def collect_observability(session_id, output_dir, token=None, origin=None):
                 f"{result.get('error')})"
             )
 
-    status = "SUCCESS" if failures == 0 else ("PARTIAL" if successes else "FAILED")
+    status = (
+        "SUCCESS"
+        if failures == 0
+        else ("PARTIAL" if successes else "FAILED")
+    )
+
     summary.update({
         "status": status,
         "successCount": successes,
         "failureCount": failures,
     })
+
     _write_json(out / "observability-summary.json", summary)
+
     return {
         "status": status,
         "success_count": successes,
