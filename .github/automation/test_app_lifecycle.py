@@ -129,10 +129,11 @@ def create_driver():
         "pCloudy_Username": PCLOUDY_EMAIL,
         "pCloudy_ApiKey": PCLOUDY_ACCESS_KEY,
         "pCloudy_ApplicationName": PCLOUDY_APP_NAME,
-        "pCloudy_DurationInMinutes": 5,
+        "pCloudy_DurationInMinutes": 10,              # increased from 5
         "pCloudy_EnableVideo": False,
         "pCloudy_EnablePerformanceData": PERFORMANCE_DATA,
-        "pCloudy_EnableDeviceLogs": False,
+        "pCloudy_EnableDeviceLogs": True,             # helpful for debugging
+        "pCloudy_EnableNetworkLogs": True,            # important for HAR data
         "appiumVersion": "3.1.1"
     }
 
@@ -166,6 +167,9 @@ def create_driver():
     )
     print(
         "App Performance   : True"
+    )
+    print(
+        "Network Logs      : True"
     )
     print(
         "=========================================="
@@ -245,7 +249,7 @@ def test_app_lifecycle():
         # Capture both session ID sources so they can be compared in CI logs.
         # The pCloudy documentation specifies mobile:session:id for Observability.
         appium_driver_session_id = getattr(driver, "session_id", None)
-        print("\\n========== SESSION ID DEBUG ==========")
+        print("\n========== SESSION ID DEBUG ==========")
         print(f"Appium driver.session_id: {appium_driver_session_id}")
 
         try:
@@ -269,7 +273,7 @@ def test_app_lifecycle():
                 f"{str(appium_driver_session_id) == str(observability_session_id)}"
             )
             print(f"Session ID selected for Observability: {observability_session_id}")
-            print("======================================\\n")
+            print("======================================\n")
 
             if observability_session_id:
                 print("pCloudy observability session ID captured.")
@@ -279,6 +283,14 @@ def test_app_lifecycle():
             print(
                 "WARNING: Could not retrieve Appium session ID "
                 f"for observability: {exc}"
+            )
+
+        # Fallback to driver.session_id if mobile:session:id failed
+        if not observability_session_id and appium_driver_session_id:
+            observability_session_id = str(appium_driver_session_id).strip()
+            print(
+                f"Using Appium driver.session_id as fallback: "
+                f"{observability_session_id}"
             )
 
         print("")
