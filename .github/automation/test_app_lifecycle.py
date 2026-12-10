@@ -108,8 +108,14 @@ def create_driver():
     )
 
     # ========================================================
-    # Appium Performance Capabilities
+    # Appium / pCloudy Performance Capabilities
     # ========================================================
+
+    # Official docs recommend top-level appPerformance
+    options.set_capability(
+        "appPerformance",
+        True
+    )
 
     options.set_capability(
         "appium:instrumentAppPerformance",
@@ -129,11 +135,11 @@ def create_driver():
         "pCloudy_Username": PCLOUDY_EMAIL,
         "pCloudy_ApiKey": PCLOUDY_ACCESS_KEY,
         "pCloudy_ApplicationName": PCLOUDY_APP_NAME,
-        "pCloudy_DurationInMinutes": 10,              # increased from 5
+        "pCloudy_DurationInMinutes": 10,
         "pCloudy_EnableVideo": False,
         "pCloudy_EnablePerformanceData": PERFORMANCE_DATA,
-        "pCloudy_EnableDeviceLogs": True,             # helpful for debugging
-        "pCloudy_EnableNetworkLogs": True,            # important for HAR data
+        "pCloudy_EnableDeviceLogs": True,
+        "pCloudy_EnableNetworkLogs": True,
         "appiumVersion": "3.1.1"
     }
 
@@ -159,21 +165,11 @@ def create_driver():
     if RID:
         print(f"Reservation ID   : {RID}")
     print(f"Package          : {APP_PACKAGE}")
-    print(
-        f"Performance Data : {PERFORMANCE_DATA}"
-    )
-    print(
-        "Appium Instrument : True"
-    )
-    print(
-        "App Performance   : True"
-    )
-    print(
-        "Network Logs      : True"
-    )
-    print(
-        "=========================================="
-    )
+    print(f"Performance Data : {PERFORMANCE_DATA}")
+    print("appPerformance    : True")
+    print("Appium Instrument : True")
+    print("Network Logs      : True")
+    print("==========================================")
 
     # ========================================================
     # Retry Appium Session
@@ -293,125 +289,112 @@ def test_app_lifecycle():
                 f"{observability_session_id}"
             )
 
+        # ====================================================
+        # Optional: Start HAR / transaction capture
+        # ====================================================
+        try:
+            print("Starting HAR transaction capture...")
+            driver.execute_script(
+                "mobile:transaction:start",
+                {
+                    "transactionName": "app_lifecycle",
+                    "enableHar": True,
+                    "harFileName": "app_lifecycle"
+                }
+            )
+            print("HAR transaction started.")
+        except Exception as exc:
+            print(
+                f"WARNING: Could not start HAR transaction "
+                f"(may not be supported on this driver): {exc}"
+            )
+
         print("")
         print("==========================================")
         print("Appium session created successfully")
         print("==========================================")
         print(f"Device           : {DEVICE_NAME}")
         print(f"Package          : {APP_PACKAGE}")
-        print(
-            f"Performance Data : {PERFORMANCE_DATA}"
-        )
-        print(
-            "Appium Instrument : True"
-        )
-        print(
-            "App Performance   : True"
-        )
-        print(
-            "=========================================="
-        )
+        print(f"Performance Data : {PERFORMANCE_DATA}")
+        print("appPerformance    : True")
+        print("Appium Instrument : True")
+        print("Network Logs      : True")
+        print("==========================================")
 
         # ====================================================
         # 1. Launch Application
         # ====================================================
 
         print("")
-        print(
-            "Step 1: Launching application"
-        )
+        print("Step 1: Launching application")
 
         time.sleep(10)
 
         current_package = driver.current_package
 
-        print(
-            f"Current package: {current_package}"
-        )
+        print(f"Current package: {current_package}")
 
         assert current_package == APP_PACKAGE, (
             f"Expected {APP_PACKAGE}, "
             f"but found {current_package}"
         )
 
-        print(
-            "Application launch verified"
-        )
+        print("Application launch verified")
 
         # ====================================================
         # 2. Wait for Application
         # ====================================================
 
         print("")
-        print(
-            "Step 2: Waiting for application"
-        )
+        print("Step 2: Waiting for application")
 
         time.sleep(5)
 
-        print(
-            "Application wait completed"
-        )
+        print("Application wait completed")
 
         # ====================================================
         # 3. Background Application
         # ====================================================
 
         print("")
-        print(
-            "Step 3: Sending application "
-            "to background"
-        )
+        print("Step 3: Sending application to background")
 
         driver.background_app(5)
 
-        print(
-            "Application backgrounded successfully"
-        )
+        print("Application backgrounded successfully")
 
         # ====================================================
         # 4. Bring Application to Foreground
         # ====================================================
 
         print("")
-        print(
-            "Step 4: Bringing application "
-            "to foreground"
-        )
+        print("Step 4: Bringing application to foreground")
 
         driver.activate_app(APP_PACKAGE)
 
         time.sleep(5)
 
-        print(
-            "Application foregrounded successfully"
-        )
+        print("Application foregrounded successfully")
 
         # ====================================================
         # 5. Terminate Application
         # ====================================================
 
         print("")
-        print(
-            "Step 5: Terminating application"
-        )
+        print("Step 5: Terminating application")
 
         driver.terminate_app(APP_PACKAGE)
 
         time.sleep(3)
 
-        print(
-            "Application terminated successfully"
-        )
+        print("Application terminated successfully")
 
         # ====================================================
         # 6. Relaunch Application
         # ====================================================
 
         print("")
-        print(
-            "Step 6: Relaunching application"
-        )
+        print("Step 6: Relaunching application")
 
         driver.activate_app(APP_PACKAGE)
 
@@ -419,18 +402,30 @@ def test_app_lifecycle():
 
         current_package = driver.current_package
 
-        print(
-            f"Package after relaunch: "
-            f"{current_package}"
-        )
+        print(f"Package after relaunch: {current_package}")
 
         assert current_package == APP_PACKAGE, (
             "Application did not relaunch correctly"
         )
 
-        print(
-            "Application relaunch verified"
-        )
+        print("Application relaunch verified")
+
+        # ====================================================
+        # Stop HAR transaction (best-effort)
+        # ====================================================
+        try:
+            print("Stopping HAR transaction...")
+            driver.execute_script(
+                "mobile:transaction:stop",
+                {
+                    "transactionName": "app_lifecycle"
+                }
+            )
+            print("HAR transaction stopped.")
+        except Exception as exc:
+            print(
+                f"WARNING: Could not stop HAR transaction: {exc}"
+            )
 
         # ====================================================
         # Test Passed
@@ -450,35 +445,14 @@ def test_app_lifecycle():
         if driver is not None:
 
             print("")
-            print(
-                "Ending Appium session"
-            )
-
-            # =================================================
-            # Report Link Note
-            # =================================================
-            # The pCloudy report-link command is not implemented by the
-            # current Android UIAutomator2 driver. Do not call it
-            # through execute_script; check the pCloudy dashboard
-            # for the session report instead.
-
-            # =================================================
-            # Quit Appium Session
-            # =================================================
+            print("Ending Appium session")
 
             try:
-
                 driver.quit()
-
-                print(
-                    "Appium session closed successfully"
-                )
-
+                print("Appium session closed successfully")
             except Exception as exc:
-
                 print(
-                    "Warning while closing "
-                    f"Appium session: {exc}"
+                    f"Warning while closing Appium session: {exc}"
                 )
 
             # Retrieve observability data after the Appium session ends.
