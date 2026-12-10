@@ -1,4 +1,3 @@
-
 """
 Collect pCloudy App Performance Observability API responses.
 
@@ -140,12 +139,12 @@ def collect_observability(session_id, output_dir, token=None, origin=None):
         _write_json(out / "observability-summary.json", summary)
         return {"status": "FAILED", "success_count": 0, "failure_count": 7}
 
-    # Wait 60 seconds to allow pCloudy to process performance data.
+    # Wait longer so pCloudy can finish processing performance + network data.
     print(
-        "\n[OBSERVABILITY] Waiting 60 seconds for pCloudy "
+        "\n[OBSERVABILITY] Waiting 120 seconds for pCloudy "
         "performance data processing before API calls..."
     )
-    time.sleep(60)
+    time.sleep(120)
     print("[OBSERVABILITY] Wait completed. Starting API collection.\n")
 
     successes = 0
