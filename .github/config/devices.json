@@ -11,6 +11,10 @@
     {
       "name": "Samsung_GalaxyS24Plus_Android_16.0.0_ba6d4",
       "enabled": true
+    },
+    {
+      "name": "XYZ",
+      "enabled": true
     }
   ]
 }
