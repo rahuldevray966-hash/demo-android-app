@@ -841,8 +841,49 @@ jobs:
           echo "FINAL_STATUS=SUCCESS"
 
       # ==========================================================
-      # STAGE 15 - COLLECT RESULTS
+      # STAGE 15 - DISPLAY R1-R7 OBSERVABILITY RESPONSES IN ACTIONS LOG
       # ==========================================================
+
+      - name: Display Observability API Responses R1-R7
+        if: always()
+        shell: bash
+        run: |
+          set -uo pipefail
+
+          echo "=========================================================="
+          echo "pCloudy Observability API Responses (R1-R7)"
+          echo "=========================================================="
+
+          RESPONSE_FILES="$(find performance-results -type f \
+            \( -name 'R1_*.json' -o -name 'R2_*.json' -o -name 'R3_*.json' \
+               -o -name 'R4_*.json' -o -name 'R5_*.json' -o -name 'R6_*.json' \
+               -o -name 'R7_*.json' \) -print 2>/dev/null | sort || true)"
+
+          if [ -z "$RESPONSE_FILES" ]; then
+            echo "No R1-R7 response JSON files found."
+            echo "Observability may not have run, or the output directory is empty."
+            exit 0
+          fi
+
+          while IFS= read -r FILE; do
+            [ -n "$FILE" ] || continue
+            echo ""
+            echo "-------------------- FILE: $FILE --------------------"
+            if command -v jq >/dev/null 2>&1; then
+              jq '.' "$FILE" || cat "$FILE"
+            else
+              cat "$FILE"
+            fi
+            echo "------------------ END RESPONSE ---------------------"
+          done <<< "$RESPONSE_FILES"
+
+          echo ""
+          echo "Finished displaying R1-R7 API response files."
+
+      # ==========================================================
+      # STAGE 16 - COLLECT RESULTS
+      # ==========================================================
+
 
       - name: Collect Results
         if: always()
@@ -875,7 +916,7 @@ jobs:
             -print || true
 
       # ==========================================================
-      # STAGE 16 - UPLOAD TEST RESULTS
+      # STAGE 17 - UPLOAD TEST RESULTS
       # ==========================================================
 
       - name: Upload Test Results
