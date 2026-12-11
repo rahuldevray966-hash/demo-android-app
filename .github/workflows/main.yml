@@ -733,14 +733,20 @@ jobs:
 
                 FAILED=$((FAILED + 1))
 
-              elif grep -qi \
-                "Requested device not available\|device is not available\|device not available" \
+              elif grep -Eqi \
+                "Not enough devices available|Requested device not available|device is not available|device not available" \
                 "$LOG_FILE"; then
 
+                # pCloudy device pool allocation / availability issue.
+                # Skip this device after the test script's own retries.
+                # Do not fail the complete workflow if another device passes.
                 STATUS="SKIPPED"
-                REASON="DEVICE_NOT_AVAILABLE_DURING_SESSION"
+                REASON="PCLOUDY_DEVICE_POOL_UNAVAILABLE"
 
                 SKIPPED=$((SKIPPED + 1))
+
+                echo "pCloudy could not allocate this device after retries."
+                echo "Marking this device SKIPPED; other device results will decide workflow status."
 
               else
 
@@ -751,7 +757,7 @@ jobs:
                   REASON="APPIUM_SESSION_CONNECTION_REFUSED"
 
                 elif grep -qi \
-                  "APPIUM_SESSION_FAILED\|Could not create pCloudy Appium session" \
+                  "APPIUM_SESSION_FAILED\\|Could not create pCloudy Appium session" \
                   "$LOG_FILE"; then
 
                   REASON="APPIUM_SESSION_FAILED"
