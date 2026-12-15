@@ -111,7 +111,6 @@ def create_driver():
     # Appium / pCloudy Performance Capabilities
     # ========================================================
 
-    # Official docs recommend top-level appPerformance
     options.set_capability(
         "appPerformance",
         True
@@ -242,52 +241,98 @@ def test_app_lifecycle():
 
         driver = create_driver()
 
-        # Capture both session ID sources so they can be compared in CI logs.
-        # The pCloudy documentation specifies mobile:session:id for Observability.
+        # ====================================================
+        # Capture Session IDs
+        # Try mobile:prsession:id first (APM/Observability ID)
+        # then mobile:session:id, then driver.session_id
+        # ====================================================
+
         appium_driver_session_id = getattr(driver, "session_id", None)
         print("\n========== SESSION ID DEBUG ==========")
         print(f"Appium driver.session_id: {appium_driver_session_id}")
 
+        # 1) Try mobile:prsession:id (performance / APM session)
         try:
-            session_id_result = driver.execute_script(
-                "mobile:session:id",
+            pr_result = driver.execute_script(
+                "mobile:prsession:id",
                 {}
             )
-            print(f"mobile:session:id raw result: {session_id_result!r}")
+            print(f"mobile:prsession:id raw result: {pr_result!r}")
 
-            if isinstance(session_id_result, dict):
+            if isinstance(pr_result, dict):
                 observability_session_id = (
-                    session_id_result.get("sessionId")
-                    or session_id_result.get("session_id")
-                    or session_id_result.get("id")
+                    pr_result.get("sessionId")
+                    or pr_result.get("session_id")
+                    or pr_result.get("id")
+                    or pr_result.get("prSessionId")
+                    or pr_result.get("prsessionId")
                 )
-            elif session_id_result is not None:
-                observability_session_id = str(session_id_result).strip()
-
-            print(
-                "Session ID comparison: "
-                f"{str(appium_driver_session_id) == str(observability_session_id)}"
-            )
-            print(f"Session ID selected for Observability: {observability_session_id}")
-            print("======================================\n")
+            elif pr_result is not None:
+                observability_session_id = str(pr_result).strip()
 
             if observability_session_id:
-                print("pCloudy observability session ID captured.")
-            else:
-                print("WARNING: mobile:session:id returned an empty value.")
+                print(
+                    f"Using mobile:prsession:id value: "
+                    f"{observability_session_id}"
+                )
         except Exception as exc:
             print(
-                "WARNING: Could not retrieve Appium session ID "
-                f"for observability: {exc}"
+                f"WARNING: mobile:prsession:id failed "
+                f"(may not be supported): {exc}"
             )
 
-        # Fallback to driver.session_id if mobile:session:id failed
+        # 2) Fallback: mobile:session:id
+        if not observability_session_id:
+            try:
+                session_id_result = driver.execute_script(
+                    "mobile:session:id",
+                    {}
+                )
+                print(
+                    f"mobile:session:id raw result: "
+                    f"{session_id_result!r}"
+                )
+
+                if isinstance(session_id_result, dict):
+                    observability_session_id = (
+                        session_id_result.get("sessionId")
+                        or session_id_result.get("session_id")
+                        or session_id_result.get("id")
+                    )
+                elif session_id_result is not None:
+                    observability_session_id = str(
+                        session_id_result
+                    ).strip()
+
+                if observability_session_id:
+                    print(
+                        f"Using mobile:session:id value: "
+                        f"{observability_session_id}"
+                    )
+            except Exception as exc:
+                print(
+                    f"WARNING: mobile:session:id failed: {exc}"
+                )
+
+        # 3) Final fallback: driver.session_id
         if not observability_session_id and appium_driver_session_id:
-            observability_session_id = str(appium_driver_session_id).strip()
+            observability_session_id = str(
+                appium_driver_session_id
+            ).strip()
             print(
                 f"Using Appium driver.session_id as fallback: "
                 f"{observability_session_id}"
             )
+
+        print(
+            f"Final Session ID selected for Observability: "
+            f"{observability_session_id}"
+        )
+        print(
+            "Session ID comparison with Appium ID: "
+            f"{str(appium_driver_session_id) == str(observability_session_id)}"
+        )
+        print("======================================\n")
 
         # ====================================================
         # Optional: Start HAR / transaction capture
@@ -418,7 +463,8 @@ def test_app_lifecycle():
             driver.execute_script(
                 "mobile:transaction:stop",
                 {
-                    "transactionName": "app_lifecycle"
+                    "transactionName": "app_lifecycle",
+                    "enableHar": True
                 }
             )
             print("HAR transaction stopped.")
