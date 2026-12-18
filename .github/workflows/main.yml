@@ -52,6 +52,11 @@ jobs:
           echo ""
           echo "Checking required files..."
 
+          test -f .github/config/devices.json || {
+            echo "ERROR: .github/config/devices.json not found"
+            exit 1
+          }
+
           test -f requirements.txt || {
             echo "ERROR: requirements.txt not found"
             exit 1
@@ -69,6 +74,7 @@ jobs:
 
           echo ""
           echo "Required files found:"
+          echo "  .github/config/devices.json"
           echo "  requirements.txt"
           echo "  .github/automation/test_app_lifecycle.py"
           echo "  .github/automation/pcloudy_observability.py"
@@ -331,148 +337,108 @@ jobs:
       # STAGE 9 - FETCH TARGET DEVICES
       # ==========================================================
 
-      - name: Fetch and Select One Available Android Device
-        id: select-device
+      - name: Fetch Target Devices
         shell: bash
         env:
           PCLOUDY_TOKEN: ${{ steps.pcloudy-auth.outputs.token }}
-          PCLOUDY_DURATION: ${{ env.PCLOUDY_DURATION }}
         run: |
           set -euo pipefail
 
           echo "=========================================="
-          echo "Fetch Available Android Devices"
+          echo "Fetch Target Devices"
           echo "=========================================="
 
-          DEVICES_FILE=".github/config/devices.json"
-          RESPONSE_FILE="pcloudy-devices.json"
-          mkdir -p .github/config
-
-          if [ -z "${PCLOUDY_TOKEN:-}" ]; then
-            echo "ERROR: pCloudy token is empty"
-            exit 1
-          fi
-
-          HTTP_CODE="$(
+          RESPONSE="$(
             curl \
               --silent \
               --show-error \
+              --fail-with-body \
               --retry 5 \
               --retry-delay 3 \
               --retry-all-errors \
-              --connect-timeout 20 \
-              --max-time 90 \
-              --output "$RESPONSE_FILE" \
-              --write-out "%{http_code}" \
               --request POST \
               --header "Content-Type: application/json" \
-              --data "{\"token\":\"${PCLOUDY_TOKEN}\",\"duration\":${PCLOUDY_DURATION},\"platform\":\"Android\",\"available_now\":true}" \
+              --data "{
+                \"token\":\"${PCLOUDY_TOKEN}\",
+                \"duration\":30,
+                \"platform\":\"Android\",
+                \"available_now\":true
+              }" \
               "https://device.pcloudy.com/api/devices"
           )"
 
-          echo "pCloudy API HTTP status: $HTTP_CODE"
-
-          if [ "$HTTP_CODE" -lt 200 ] || [ "$HTTP_CODE" -ge 300 ]; then
-            echo "ERROR: pCloudy device API request failed"
-            cat "$RESPONSE_FILE" || true
-            exit 1
-          fi
-
-          if ! jq -e '.result.models | type == "array"' "$RESPONSE_FILE" >/dev/null; then
-            echo "ERROR: pCloudy returned an unexpected device-list response"
-            jq '.' "$RESPONSE_FILE" || cat "$RESPONSE_FILE"
-            exit 1
-          fi
+          printf '%s\n' "$RESPONSE" > pcloudy-devices.json
 
           echo ""
-          echo "Available Android devices (all versions):"
+          echo "Available Android devices:"
+
           jq -r '
             .result.models[]?
             | select(.available == true)
             | select((.platform // "" | ascii_downcase) == "android")
-            | "\(.full_name // "unknown") | \(.display_name // "unknown") | Android \(.version // "unknown")"
-          ' "$RESPONSE_FILE"
-
-          # appPerformance requires Android 13+ in this workflow.
-          # Pick exactly one currently available compatible device.
-          SELECTED_DEVICE="$(jq -r '
-            [
-              .result.models[]?
-              | select(.available == true)
-              | select((.platform // "" | ascii_downcase) == "android")
-              | select((.full_name // "") != "")
-              | select(((.version // "" | tostring | split(".")[0]) | try tonumber catch 0) >= 13)
-            ][0].full_name // empty
-          ' "$RESPONSE_FILE")"
-
-          if [ -z "$SELECTED_DEVICE" ]; then
-            echo "No available Android 13+ device found."
-            jq -n '{devices: []}' > "$DEVICES_FILE"
-            echo "device_found=false" >> "$GITHUB_OUTPUT"
-            echo "Generated empty device configuration:"
-            cat "$DEVICES_FILE"
-            exit 0
-          fi
-
-          jq -n --arg name "$SELECTED_DEVICE" '{
-            devices: [
-              {
-                name: $name,
-                enabled: true
-              }
-            ]
-          }' > "$DEVICES_FILE"
-
-          echo ""
-          echo "Selected exactly one device: $SELECTED_DEVICE"
-          echo "Generated $DEVICES_FILE:"
-          jq '.' "$DEVICES_FILE"
-          echo "device_found=true" >> "$GITHUB_OUTPUT"
+            | "\(.full_name) | \(.display_name) | Android \(.version)"
+          ' pcloudy-devices.json || true
 
       # ==========================================================
       # STAGE 10 - VALIDATE TARGET DEVICES
       # ==========================================================
 
-      - name: Validate Generated Device Configuration
-        id: validate-devices
+      - name: Validate Target Devices
         shell: bash
         run: |
           set -euo pipefail
 
           echo "=========================================="
-          echo "Validate Generated Device Configuration"
+          echo "Validate Target Devices"
           echo "=========================================="
 
           DEVICES_FILE=".github/config/devices.json"
 
           if [ ! -f "$DEVICES_FILE" ]; then
-            echo "ERROR: Dynamic device configuration was not generated"
+            echo "ERROR: $DEVICES_FILE not found"
+            echo ""
+            echo "Current working directory:"
+            pwd
+            echo ""
+            echo "Repository root:"
+            ls -la
+            echo ""
+            echo ".github directory:"
+            ls -la .github || true
+            echo ""
+            echo ".github/config directory:"
+            ls -la .github/config || true
             exit 1
           fi
 
-          if ! jq -e '.devices | type == "array"' "$DEVICES_FILE" >/dev/null; then
-            echo "ERROR: Invalid device configuration JSON"
+          echo "Device configuration found:"
+          echo "$DEVICES_FILE"
+
+          if ! jq empty "$DEVICES_FILE"; then
+            echo "ERROR: Invalid JSON in $DEVICES_FILE"
             cat "$DEVICES_FILE"
             exit 1
           fi
 
-          ENABLED_COUNT="$(jq '[.devices[]? | select(.enabled == true)] | length' "$DEVICES_FILE")"
+          ENABLED_COUNT="$(
+            jq '[.devices[]? | select(.enabled == true)] | length' \
+            "$DEVICES_FILE"
+          )"
 
-          if [ "$ENABLED_COUNT" -gt 1 ]; then
-            echo "ERROR: Expected exactly one enabled device, found $ENABLED_COUNT"
+          if [ "$ENABLED_COUNT" -eq 0 ]; then
+            echo "ERROR: No enabled devices configured"
             exit 1
           fi
 
-          if [ "$ENABLED_COUNT" -eq 0 ]; then
-            echo "No compatible device selected. Testing will be gracefully skipped."
-            echo "device_found=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "Selected device:"
-            jq -r '.devices[] | select(.enabled == true) | .name' "$DEVICES_FILE"
-            echo "device_found=true" >> "$GITHUB_OUTPUT"
-          fi
+          echo ""
+          echo "Enabled devices: $ENABLED_COUNT"
+          echo ""
 
-          echo "Generated device configuration validated."
+          jq -r \
+            '.devices[]? |
+             select(.enabled == true) |
+             .name' \
+            "$DEVICES_FILE"
 
       # ==========================================================
       # STAGE 11 - UPLOAD APK TO PCLOUDY
@@ -831,7 +797,7 @@ jobs:
 
           elif [ "$PASSED" -eq 0 ]; then
 
-            FINAL_STATUS="SKIPPED_NO_AVAILABLE_DEVICE"
+            FINAL_STATUS="NO_TESTS_EXECUTED"
 
           else
 
@@ -851,7 +817,7 @@ jobs:
             echo "## pCloudy Multi-Device Test Summary"
             echo ""
             echo "- **Final status:** $FINAL_STATUS"
-            echo "- **Selected devices:** $TOTAL"
+            echo "- **Enabled devices:** $TOTAL"
             echo "- **Passed:** $PASSED"
             echo "- **Failed:** $FAILED"
             echo "- **Skipped:** $SKIPPED"
@@ -873,9 +839,8 @@ jobs:
 
           elif [ "$PASSED" -eq 0 ]; then
 
-            echo "No test completed because no compatible device was available or allocated."
-            echo "FINAL_STATUS=SKIPPED_NO_AVAILABLE_DEVICE"
-            exit 0
+            echo "FINAL_STATUS=NO_TESTS_EXECUTED"
+            exit 1
 
           fi
 
